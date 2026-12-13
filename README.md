@@ -112,6 +112,8 @@ https://raw.githubusercontent.com/crayonluffy/shadowrocket-rules/main/configs/ad
 
 ## 🔗 同時用 Tailscale？（選用）/ Using Tailscale too? (optional)
 
+**[透過 Tailscale 使用指定 HTTP 代理與連接埠 / Use a private HTTP proxy over Tailscale on iPhone, Android, Mac and Windows](docs/tailscale.md#proxy)**
+
 iPhone 一次只能開一個 VPN，所以官方 Tailscale App 和 Shadowrocket 不能同時開。改用下面其中一個配置（取代 `AI-Only`），就能在 AI 分流的同時連回自己 tailnet 裡的電腦、伺服器。
 > An iPhone runs only one VPN at a time, so the official Tailscale app and Shadowrocket cannot both be on. Use one of the configs below (instead of `AI-Only`) to keep AI routing and still reach the computers and servers in your tailnet.
 

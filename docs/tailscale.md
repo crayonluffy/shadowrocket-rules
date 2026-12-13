@@ -1,11 +1,72 @@
-# Shadowrocket + Tailscale（iPhone）
+# Tailscale + HTTP proxy · iPhone / Android / Mac / Windows
 
-在 iPhone 上同時使用 Shadowrocket（AI 分流）和 Tailscale（連回自己的電腦、伺服器、NAS）。
-> Use Shadowrocket (AI routing) and Tailscale (reach your own computers, servers, NAS) on an iPhone at the same time.
+<a id="proxy"></a>
+
+範例使用 `<TAILSCALE_IP>:<PROXY_PORT>`。請只在自己的裝置填入實際值，分享截圖前也請遮住公網 IP。
+> Use `<TAILSCALE_IP>:<PROXY_PORT>` as a placeholder. Enter the real values only on your device and redact public IPs in screenshots.
+
+| 裝置 / Device | 代理方式 / How to route websites | 範圍 / Scope |
+|---|---|---|
+| iPhone | Shadowrocket + 內建 Tailscale / built-in Tailscale | Shadowrocket 接管的流量 / Captured traffic |
+| Android | Tailscale + Firefox + FoxyProxy Standard | Firefox only / 僅 Firefox |
+| Mac / Windows | Tailscale + Firefox + FoxyProxy Standard | Firefox only / 僅 Firefox |
+
+先確認每台裝置有權連到代理的 TCP 連接埠。出口節點留空。只有使用指定的 HTTP 代理，才會套用該連接埠的轉送設定。
+> Each device needs access to the relay's TCP port. Leave Exit Node empty. The intended path is browser → Tailscale → private HTTP relay → IPRoyal → website. Confirm the relay forwards that port to the intended upstream. A public IP check alone cannot identify the provider.
 
 回到 [README](../README.md) · 一般操作見 [Shadowrocket 使用指南](shadowrocket-guide.md)
 
 ---
+
+## iPhone · Shadowrocket
+
+在首頁新增 HTTP 節點，填入私有 IP 和連接埠，選取此節點。內建 Tailscale 開啟，出口節點留空。測試時關閉低電量模式和官方 Tailscale App。
+> Add and select an HTTP node on Home with the relay's tailnet IP and port. Enable built-in Tailscale, leave Exit Node empty, and disable Low Power Mode and the official Tailscale VPN while testing.
+
+| 全域路由 / Global Routing | 預期結果 / Expected web traffic |
+|---|---|
+| 直連 / Direct | 本機網路 / Local connection. Turn Wi-Fi off for cellular. |
+| 代理 / Proxy | 所選 HTTP 節點 / Selected HTTP node for supported web traffic. |
+| 配置 / Config · `ai-tailscale.conf` | AI 清單走節點，其餘公網直連 / AI list matches use the node, other public traffic defaults to direct. The list includes shared domains and IP rules. |
+
+用 [ipify](https://api.ipify.org) 比較直連與代理。配置模式下，暫時在本機副本的 `[Rule]` 最上方加入 `DOMAIN,api.ipify.org,PROXY`，重連測試後移除。
+> Compare ipify in Direct and Proxy. In Config, temporarily add `DOMAIN,api.ipify.org,PROXY` first under `[Rule]` in a local copy, reconnect and test, then remove it. Check the logs for actual AI requests too.
+
+裝置清單不代表代理連線可用。分流規則無法保證 Shadowrocket 自己連到代理的連線會經過 Tailscale。
+> Device discovery and destination rules do not establish that Shadowrocket can dial its own upstream over Tailscale. If it times out, check access from the phone's tailnet identity and the relay logs. If available, try **Proxy Through** on the HTTP node with a trusted first hop that can reach that private port. A public proxy generally cannot reach a private tailnet.
+
+**iPhone 交叉測試 / Isolate a timeout on Wi-Fi**
+關閉 Shadowrocket，開啟官方 Tailscale，記下原本 Wi-Fi 代理設定。在「設定 → Wi-Fi → ⓘ → 設定代理伺服器」選手動，填入同一組 IP 和連接埠，使用 Safari 測試後立即還原。
+> Disconnect Shadowrocket and connect the official Tailscale app without an exit node. Record the current Wi-Fi proxy setting. Under Settings → Wi-Fi → ⓘ → Configure Proxy, choose Manual, enter the same host and port, save and test ipify in Safari. Restore the original setting immediately, then disconnect Tailscale before restarting Shadowrocket. This test affects that Wi-Fi network only. Success narrows the issue to Shadowrocket or differences in device permissions. The two apps can have separate tailnet identities.
+
+## Android / macOS / Windows · Firefox
+
+1. 安裝並連接 [Tailscale](https://tailscale.com/docs/install)，不選出口節點。Android 請勿同時啟動另一個 VPN。
+   > Connect the official Tailscale client with no exit node. On [Android](https://developer.android.com/develop/connectivity/vpn), keep Firefox in the same profile and included in the VPN. Starting another VPN in that profile can disconnect Tailscale.
+2. 在 Firefox 安裝 [FoxyProxy Standard](https://addons.mozilla.org/en-US/firefox/addon/foxyproxy-standard/)。新增 HTTP 代理，分別填寫主機和連接埠。
+   > In Firefox open Extensions → FoxyProxy Standard → Options → Proxies. Add an HTTP proxy named Relay. Enter the tailnet IP as Host and the port separately. Save. Use a normal tab for testing.
+3. 新增「包含」規則，類型選正規表示式。以下範例涵蓋 ChatGPT、Claude 和相關網域。
+   > Add an **Include** URL pattern of type **Regular Expression** to Relay. Paste this single line without surrounding delimiters. It covers selected AI domains and their subdomains. Edit the list to change coverage.
+
+```text
+^https?://([a-z0-9-]+\.)*(anthropic\.com|anthropic\.io|claude\.ai|claude\.com|claudeusercontent\.com|openai\.com|chatgpt\.com|oaistatic\.com|oaiusercontent\.com|sora\.com)(:[0-9]+)?([/?#]|$)
+```
+
+| 模式 / Mode | FoxyProxy | 測試 / Check |
+|---|---|---|
+| 直連 / Direct | Disable FoxyProxy with no other browser or system proxy active | ipify → local network |
+| 代理 / Proxy | Select Relay for all URLs | ipify → relay egress |
+| 配置 / Config | Select routing by URL patterns, leave unmatched sites direct | Pattern Tester → `https://chatgpt.com/` matches, `https://example.org/` does not |
+
+配置模式下可暫時新增第二條包含規則 `^https://api\.ipify\.org/`，測完移除。其他應用程式不受此設定影響。
+> For a live split test temporarily add a second Include regex `^https://api\.ipify\.org/`. Check that ipify uses the relay and [checkip](https://checkip.amazonaws.com/) stays local, then remove the temporary pattern. Native apps and other browsers are outside this setup. These platform instructions have not been tested on-device.
+
+## iPhone · Tailscale 出口與內網 / Exit nodes and private devices
+
+### 獨立出口測試 / Separate exit node test
+
+選取已核准的出口節點，啟用 [tailscale-test.conf](../configs/tailscale-test.conf)，全域路由選配置，重新連線後查看 ipify。測試後還原配置並清空出口節點。
+> Select an approved exit node, activate the test file in Config mode, reconnect and check ipify. Compare with the same exit node in the official app with Shadowrocket disconnected. This experimental test uses no HTTP port. An exit node can have a different public IP from the proxy. Restore your normal profile and clear Exit Node afterward.
 
 ## 為什麼會衝突 / Why they conflict
 
@@ -150,8 +211,8 @@ https://raw.githubusercontent.com/crayonluffy/shadowrocket-rules/main/configs/ai
    > The Tailscale device at home must advertise the subnet (`tailscale set --advertise-routes=192.168.50.0/24`) and be approved in the admin console.
 2. Shadowrocket「設定 → Tailscale」打開「**使用 Tailscale 子網**」。有使用者回報還需要把「**出口節點**」填成家裡那台的 `100.x.y.z`。
    > In **Settings → Tailscale** switch **Use Tailscale Subnets** on. Some users report that **Exit Node** must also be set to the home device's `100.x.y.z`.
-3. 配置要改兩處，所以要用自己的本機副本（訂閱的配置更新時會蓋掉你的修改）：`bypass-tun` 拿掉 `192.168.0.0/16`，並加一條規則 `IP-CIDR,192.168.50.0/24,TAILSCALE,no-resolve`。
-   > The config needs two changes, so use your own local copy (updating a subscribed config overwrites your edits): remove `192.168.0.0/16` from `bypass-tun`, and add the rule `IP-CIDR,192.168.50.0/24,TAILSCALE,no-resolve`.
+3. 配置要改兩處，所以要用自己的本機副本（訂閱的配置更新時會蓋掉你的修改）：`tun-excluded-routes` 拿掉 `192.168.0.0/16`，並加一條規則 `IP-CIDR,192.168.50.0/24,TAILSCALE,no-resolve`。
+   > The config needs two changes, so use your own local copy (updating a subscribed config overwrites your edits): remove `192.168.0.0/16` from `tun-excluded-routes`, and add the rule `IP-CIDR,192.168.50.0/24,TAILSCALE,no-resolve`.
 
 ---
 
@@ -214,7 +275,7 @@ Shadowrocket →「**資料 / Data**」→「**代理 / Proxy**」→ 打開「*
 | 狀況 / Symptom | 處理 / What to do |
 |---|---|
 | 設定裡沒有 Tailscale / No Tailscale entry in Settings | Shadowrocket 太舊，到 App Store 更新（需要 2.2.89 或更新）。 / Shadowrocket is too old; update it in the App Store (2.2.89 or newer). |
-| Tailscale 顯示已連線，但 `100.x` 連不上 / Tailscale shows connected but `100.x` is unreachable | 確認啟用的是 `AI-Tailscale`（左邊有 ✓）。在別的配置裡，`100.64.0.0/10` 通常列在「TUN 旁路路由」(`bypass-tun`)，要拿掉。 / Make sure `AI-Tailscale` is the active config (✓). In other configs `100.64.0.0/10` is usually listed under TUN bypass routes (`bypass-tun`) and must be removed. |
+| Tailscale 顯示已連線，但 `100.x` 連不上 / Tailscale shows connected but `100.x` is unreachable | 確認啟用的是 `AI-Tailscale`（左邊有 ✓）。在別的配置裡，`100.64.0.0/10` 通常列在「TUN 旁路路由」(`tun-excluded-routes`)，要拿掉。 / Make sure `AI-Tailscale` is the active config (✓). In other configs `100.64.0.0/10` is usually listed under TUN bypass routes (`tun-excluded-routes`) and must be removed. |
 | 一直停在「正在連線」/ Stuck on "connecting" | 密鑰是否過期或貼錯；關掉再打開「啟用」；把連線開關關掉再開；確認官方 Tailscale App 是關的。 / Check that the key is not expired or mistyped; switch **Enable** off and on; toggle the connection; make sure the official Tailscale app is off. |
 | 連得上但很卡 / Connects but very slow | 多半是打洞失敗、改走 DERP 中繼。確認「始終使用 DERP」是關的，換個網路（Wi-Fi / 行動網路）再試。 / Usually direct connection failed and a DERP relay is used. Make sure **Always Use DERP** is off and try another network (Wi-Fi / cellular). |
 | 只打裝置短名（如 `my-pc`）連不上 / A short name (such as `my-pc`) does not work | 規則只認 `*.ts.net`：請用完整名稱 `my-pc.tailXXXXX.ts.net` 或 `100.x` 位址。完整名稱可在 Tailscale 管理後台的 Machines 頁看到。 / The rule matches `*.ts.net` only: use the full name `my-pc.tailXXXXX.ts.net` or the `100.x` address. The full name is on the Machines page of the admin console. |

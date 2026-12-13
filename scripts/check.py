@@ -87,7 +87,10 @@ def check_config(path):
     wanted = TAILNET_CONFIGS.get(path.name)
     tailnet_rules = [rule for rule in rules
                      if rule[:2] in (["DOMAIN-SUFFIX", "ts.net"], ["IP-CIDR", "100.64.0.0/10"])]
-    if wanted:
+    if path.name == "tailscale-test.conf":
+        if covers_tailscale or rules != [["FINAL", "TAILSCALE"]]:
+            fail(path, "exit test needs only FINAL,TAILSCALE and no tailnet bypass")
+    elif wanted:
         if covers_tailscale:
             fail(path, "100.64.0.0/10 must not be in bypass-tun: Tailscale traffic would skip the rules")
         if len(tailnet_rules) != 2:
